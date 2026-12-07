@@ -1,3 +1,8 @@
+//Joey Cappadona and Liam Sittig
+//pwcrack uses multithreading to brute force a SHA-512 hashed password
+//The user inputs the target hash, the desired number of threads and the expected password length
+//The program outputs the total possible password combinations, the number of threads created, the found password, and the execution time
+
 #define _GNU_SOURCE
 
 #include <stdio.h>
@@ -7,6 +12,7 @@
 #include <crypt.h>
 #include <limits.h>
 #include <errno.h>
+#include <time.h>
 
 struct ThreadData {
     int thread_id;
@@ -162,9 +168,25 @@ void *crack_password(void *arg){
 
         //compare generated hash against target hash
         if (strcmp(result, target_hash) == 0) {
-            printf("Password found: %s\n", password);
-            free(password);
-            return NULL;
+            pthread_mutex_lock(&shared->lock);
+
+            if (!shared->password_found) {
+                shared->password_found = 1;
+                strcpy(shared->found_password, password);
+            }
+
+            pthread_mutex_unlock(&shared->lock);
+
+            break;
+        }
+
+        //check if another thread has found the password
+        pthread_mutex_lock(&shared->lock);
+        int found = shared->password_found;
+        pthread_mutex_unlock(&shared->lock);
+
+        if (found) {
+            break;
         }
     }
 
@@ -240,6 +262,7 @@ int initialize_threads(int num_threads, long search_space, int password_length, 
 
     free(threads);
     free(thread_data);
+    printf("%d threads created\n", created);
 
     return (created == num_threads) ? 0 : -1;
 }
@@ -287,11 +310,17 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    struct timespec start, end;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
     if (initialize_threads(num_threads, search_space, password_length,
                         charset, charset_size, target_hash, salt,
                         &shared) != 0) {
         fprintf(stderr, "Error initializing threads.\n");
     }
+
+    clock_gettime(CLOCK_MONOTONIC, &end);
 
     pthread_mutex_destroy(&shared.lock);
 
@@ -303,6 +332,11 @@ int main(int argc, char *argv[]) {
     } else {
         printf("Password not found.\n");
     }
+
+    //calculate and display time
+    double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+
+    printf("Time elapsed: %.6f seconds\n", elapsed);
 
     return 0;
 }
