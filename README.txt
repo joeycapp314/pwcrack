@@ -4,14 +4,14 @@ Description
 
 pwcrack is a multithreaded brute-force password cracker written in C. It attempts to recover a password by generating possible password combinations, hashing each candidate using SHA-512 crypt, and comparing the resulting hash against a user-provided target hash.
 The program uses POSIX threads (pthreads) to divide the search space among multiple threads. Each thread searches a different range of possible passwords, allowing multiple candidates to be tested concurrently.
-The program uses a predefined character set consisting of lowercase letters, uppercase letters, and digits. The user specifies the number of threads and the expected password length.
+The program uses a predefined character set consisting of lowercase letters, uppercase letters, and digits. The user specifies the number of threads and the maximum password length.
 
 
 Division of work
 
-Joey wrote parse_arguments() and get_salt()
+Joey wrote parse_arguments(), validate_hash() and get_salt()
 Liam wrote calculate_search_space() and generate_password()
-Both worked together to write crack_password(), initialize_threads() and main()
+Both worked together to write crack_password(), initialize_threads(), main(), and generate_hash.c
 
 
 Compile the program using the provided Makefile:
@@ -49,7 +49,7 @@ hash: The target SHA-512 crypt password hash. Use the hash from generate_hash. E
 
 num_threads: The number of threads to use for the search.
 
-password_length: The expected length of the password.
+password_length: The maximum length of the password.
 
 
 How It Works
@@ -60,7 +60,7 @@ Search Space Calculation: The total number of possible passwords is calculated b
 
 Salt Extraction: The salt is extracted from the provided SHA-512 crypt hash and used when hashing password candidates.
 
-Thread Creation: The search space is divided into separate ranges based on the number of requested threads. Each thread receives its own range and independently generates and hashes password candidates.
+Thread Creation: The search space is divided into separate ranges based on the number of requested threads. Each thread receives its own range and independently generates and hashes password candidates. This process is repeated for each password length less than or equal to the maximum length specified by the user.
 
 Password Generation and Hashing: Each thread generates possible passwords and uses crypt_r() to calculate their SHA-512 crypt hashes. The generated hashes are compared against the target hash.
 
@@ -79,7 +79,7 @@ The program was tested using passwords generated with a separate hash-generation
 
 -Passwords that were successfully recovered.
 
--Invalid command-line arguments and hash formats.
+-Invalid arguments and hash formats.
 
 -Execution-time comparisons between different thread counts.
 
@@ -91,9 +91,5 @@ Limitations
 -The program only supports SHA-512 crypt hashes (identified by the $6$ prefix).
 
 -Passwords must use the predefined character set.
-
--The expected password length must be provided by the user.
-
--The program does not attempt passwords of different lengths.
 
 -Execution time depends on the size of the search space, the number of available CPU resources, and the number of threads used.
