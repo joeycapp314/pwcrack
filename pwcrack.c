@@ -34,6 +34,51 @@ struct SharedData {
     pthread_mutex_t lock;
 };
 
+//validate the hash format
+int validate_hash(const char *hash) {
+    //must start with $6$ to indicate SHA-512
+    if (strncmp(hash, "$6$", 3) != 0) {
+        return 1;
+    }
+
+    //find the salt/checksum separator
+    const char *separator = strchr(hash + 3, '$');
+
+    if (separator == NULL) {
+        return 1;
+    }
+
+    //salt must contain at least one character
+    size_t salt_length = separator - (hash + 3);
+
+    if (salt_length == 0 || salt_length > 16) {
+        return 1;
+    }
+
+    //SHA-512 crypt checksum must contain exactly 86 characters
+    const char *checksum = separator + 1;
+
+    if (strlen(checksum) != 86) {
+        return 1;
+    }
+
+    //check that salt and checksum use valid crypt characters
+    const char *valid_chars =
+        "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+    for (const char *p = hash + 3; *p != '\0'; p++) {
+        if (p == separator) {
+            continue;
+        }
+
+        if (strchr(valid_chars, *p) == NULL) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 //validate args before use
 int parse_arguments(int argc, char *argv[], char **hash, int *num_threads, int *password_length){
     char *endptr;
@@ -54,13 +99,13 @@ int parse_arguments(int argc, char *argv[], char **hash, int *num_threads, int *
     //convert password length to int and check if valid
     long length = strtol(argv[3], &endptr, 10);
 
-    if (*endptr != '\0' || length <= 0) {
+    if (*endptr != '\0' || length <= 0 || length > 99) {
         fprintf(stderr, "Error: Invalid password length.\n");
         return -1;
     }
 
-    //check if hash input exists and is SHA-512
-    if (strlen(argv[1]) == 0 || strncmp(argv[1], "$6$", 3) != 0) {
+    //check if hash input exists and is a valid SHA-512 hash
+    if (strlen(argv[1]) == 0 || validate_hash(argv[1]) != 0) {
         fprintf(stderr, "Error: Invalid password hash. Must use SHA-512.\n");
         return -1;
     }
@@ -284,17 +329,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    //calculate the search space
-    long search_space = calculate_search_space(charset_size, password_length);
-
-    if (search_space == -1)
-    {
-        fprintf(stderr, "Error: Search space is too large.\n");
-        return 1;
-    }
-
-    printf("Total passwords to test: %ld\n", search_space);
-
     //extract salt
     salt = get_salt(target_hash);
 
@@ -303,25 +337,52 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    //create threads and attempt to crack password
+    //initialize mutex
     if (pthread_mutex_init(&shared.lock, NULL) != 0) {
         fprintf(stderr, "Error initializing mutex.\n");
         free(salt);
         return 1;
     }
 
+    //start timer
     struct timespec start, end;
-
     clock_gettime(CLOCK_MONOTONIC, &start);
 
-    if (initialize_threads(num_threads, search_space, password_length,
-                        charset, charset_size, target_hash, salt,
-                        &shared) != 0) {
-        fprintf(stderr, "Error initializing threads.\n");
+    //search passwords of every length up to the maximum
+    for (int length = 1; length <= password_length; length++) {
+    
+        //calculate the search space
+        long search_space = calculate_search_space(charset_size, length);
+
+        if (search_space == -1)
+        {
+            fprintf(stderr, "Error: Search space is too large.\n");
+            return 1;
+        }
+
+        printf("Searching passwords of length %d (%ld possibilities)...\n", length, search_space);
+
+        //reset shared result before starting the next search
+        shared.password_found = 0;
+        shared.found_password[0] = '\0';
+
+        //create threads and search this password length
+        if (initialize_threads(num_threads, search_space, length,
+                            charset, charset_size, target_hash, salt,
+                            &shared) != 0) {
+            fprintf(stderr, "Error initializing threads.\n");
+        }
+
+        // Stop searching if a password was found
+        if (shared.password_found) {
+            break;
+        }
     }
 
+    //stop timer
     clock_gettime(CLOCK_MONOTONIC, &end);
 
+    //destroy mutex
     pthread_mutex_destroy(&shared.lock);
 
     free(salt);
