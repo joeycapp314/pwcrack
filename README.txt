@@ -9,8 +9,8 @@ The program uses a predefined character set consisting of lowercase letters, upp
 
 Division of work
 
-Joey wrote parse_arguments(), validate_hash() and get_salt()
-Liam wrote calculate_search_space() and generate_password()
+Joey wrote parse_arguments(), validate_hash() and calculate_search_space()
+Liam wrote get_salt() and generate_password()
 Both worked together to write crack_password(), initialize_threads(), main(), and generate_hash.c
 
 
